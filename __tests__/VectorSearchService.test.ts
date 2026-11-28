@@ -1,11 +1,11 @@
+jest.unmock('../src/services/VectorSearchService');
 
-import { vectorSearchService, VectorMatch } from '../src/services/VectorSearchService';
+import { vectorSearchService } from '../src/services/VectorSearchService';
 import { open } from '@op-engineering/op-sqlite';
 import { loadTensorflowModel } from 'react-native-fast-tflite';
 import RNFS from 'react-native-fs';
 import decodeJpeg from 'jpeg-js';
 
-// Mocks are mostly handled in jest.setup.js or auto-mocked, but we need to refine them here
 jest.mock('@op-engineering/op-sqlite');
 jest.mock('react-native-fast-tflite');
 jest.mock('react-native-fs');
@@ -17,6 +17,9 @@ describe('VectorSearchService', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        // Reset singleton internal references for clean test isolation
+        (vectorSearchService as any).db = null;
+        (vectorSearchService as any).model = null;
 
         mockDbExecute = jest.fn();
         (open as jest.Mock).mockReturnValue({
@@ -33,7 +36,9 @@ describe('VectorSearchService', () => {
         await vectorSearchService.init();
 
         expect(open).toHaveBeenCalledWith({ name: 'mydiecast_vectors.db' });
-        expect(mockDbExecute).toHaveBeenCalledWith(expect.stringContaining('CREATE TABLE IF NOT EXISTS embeddings'));
+        expect(mockDbExecute).toHaveBeenCalledWith(
+            expect.stringContaining('CREATE TABLE IF NOT EXISTS embeddings')
+        );
         expect(loadTensorflowModel).toHaveBeenCalled();
     });
 
@@ -42,7 +47,7 @@ describe('VectorSearchService', () => {
         (decodeJpeg.decode as jest.Mock).mockReturnValue({
             width: 224,
             height: 224,
-            data: new Uint8Array(224 * 224 * 4).fill(100), // RGBA
+            data: new Uint8Array(224 * 224 * 4).fill(100),
         });
         mockModelRun.mockResolvedValue([new Float32Array(1280).fill(0.1)]);
 
@@ -66,11 +71,7 @@ describe('VectorSearchService', () => {
     });
 
     it('finds similar vectors correctly', async () => {
-        const queryVector = new Float32Array([1.0, 0.0, 0.0]); // Unit X
-
-        // Mock DB return with 2 vectors
-        // carA: [1.0, 0.0, 0.0] -> Identical (Sim 1.0)
-        // carB: [0.0, 1.0, 0.0] -> Orthogonal (Sim 0.0)
+        const queryVector = new Float32Array([1.0, 0.0, 0.0]);
         const storedVectorA = new Float32Array([1.0, 0.0, 0.0]);
         const storedVectorB = new Float32Array([0.0, 1.0, 0.0]);
 
@@ -81,10 +82,10 @@ describe('VectorSearchService', () => {
                 if (i === 1) return { carId: 'carB', vector: new Uint8Array(storedVectorB.buffer) };
                 return null;
             },
-            _array: []
+            _array: [],
         };
 
-        mockDbExecute.mockReturnValue({ rows: mockRows });
+        mockDbExecute.mockResolvedValue({ rows: mockRows });
 
         const results = await vectorSearchService.findSimilar(queryVector);
 
@@ -96,7 +97,7 @@ describe('VectorSearchService', () => {
     });
 
     it('handles empty db results gracefully', async () => {
-        mockDbExecute.mockReturnValue({ rows: { length: 0, item: () => null } });
+        mockDbExecute.mockResolvedValue({ rows: [] });
         const vector = new Float32Array([0.1]);
         const results = await vectorSearchService.findSimilar(vector);
         expect(results).toEqual([]);

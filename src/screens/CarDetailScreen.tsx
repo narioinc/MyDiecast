@@ -1,24 +1,26 @@
-import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, StyleSheet, ScrollView, Image, TouchableOpacity, Alert } from 'react-native';
 import { Text, Appbar, useTheme, Surface, List, Divider } from 'react-native-paper';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useCollection, Car } from '../context/CollectionContext';
+import { useCollection } from '../context/CollectionContext';
+import ImagePreviewModal from '../components/ImagePreviewModal';
 
 const CarDetailScreen = () => {
     const theme = useTheme();
-    const navigation = useNavigation();
+    const navigation = useNavigation<any>();
     const route = useRoute<any>();
-    const { cars } = useCollection();
+    const { cars, removeCar } = useCollection();
+    const [previewVisible, setPreviewVisible] = useState(false);
 
-    const { carId } = route.params;
-    const car = cars.find((c) => c.id === carId);
+    const { carId } = route.params || {};
+    const car = cars.find(c => c.id === carId);
 
     if (!car) {
         return (
             <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
                 <Appbar.Header>
                     <Appbar.BackAction onPress={() => navigation.goBack()} />
-                    <Appbar.Content title="Error" />
+                    <Appbar.Content title="Car Not Found" />
                 </Appbar.Header>
                 <View style={styles.center}>
                     <Text variant="bodyLarge">Car not found</Text>
@@ -27,33 +29,81 @@ const CarDetailScreen = () => {
         );
     }
 
+    const headerTitle =
+        car.carMake && car.carMake !== 'Unknown Make'
+            ? `${car.carMake} ${car.model}`
+            : car.model;
+
+    const handleDelete = () => {
+        Alert.alert(
+            'Delete Car',
+            `Permanently remove "${headerTitle}" from your collection?`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        await removeCar(car.id);
+                        navigation.goBack();
+                    },
+                },
+            ]
+        );
+    };
+
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
             <Appbar.Header>
                 <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title={`${car.brand} ${car.model}`} />
+                <Appbar.Content title={headerTitle} />
+                <Appbar.Action
+                    icon="pencil"
+                    onPress={() => navigation.navigate('AddCar', { editCarId: car.id })}
+                />
+                <Appbar.Action
+                    icon="delete-outline"
+                    color={theme.colors.error}
+                    onPress={handleDelete}
+                />
             </Appbar.Header>
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
+                {car.imageUrl ? (
+                    <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={() => setPreviewVisible(true)}
+                        style={styles.heroImageContainer}
+                    >
+                        <Image source={{ uri: car.imageUrl }} style={styles.heroImage} />
+                    </TouchableOpacity>
+                ) : null}
+
                 <Surface style={styles.surface} elevation={1}>
                     <List.Item
-                        title="Brand"
-                        description={car.brand}
-                        left={(props) => <List.Icon {...props} icon="car" />}
+                        title="Model Maker"
+                        description={car.modelMaker || car.brand}
+                        left={props => <List.Icon {...props} icon="factory" />}
                     />
                     <Divider />
                     <List.Item
-                        title="Model"
+                        title="Car Manufacturer"
+                        description={car.carMake || 'Unknown Make'}
+                        left={props => <List.Icon {...props} icon="shield-car" />}
+                    />
+                    <Divider />
+                    <List.Item
+                        title="Car Name / Model"
                         description={car.model}
-                        left={(props) => <List.Icon {...props} icon="tag" />}
+                        left={props => <List.Icon {...props} icon="car-sports" />}
                     />
                     <Divider />
                     {car.modelId ? (
                         <>
                             <List.Item
-                                title="Model ID"
+                                title="Model ID / Box SKU"
                                 description={car.modelId}
-                                left={(props) => <List.Icon {...props} icon="identifier" />}
+                                left={props => <List.Icon {...props} icon="barcode" />}
                             />
                             <Divider />
                         </>
@@ -61,35 +111,43 @@ const CarDetailScreen = () => {
                     <List.Item
                         title="Scale"
                         description={car.scale}
-                        left={(props) => <List.Icon {...props} icon="magnify-plus-outline" />}
+                        left={props => <List.Icon {...props} icon="ruler" />}
                     />
                     <Divider />
-                    {car.year && (
+                    {car.year ? (
                         <>
                             <List.Item
                                 title="Year"
                                 description={car.year}
-                                left={(props) => <List.Icon {...props} icon="calendar" />}
+                                left={props => <List.Icon {...props} icon="calendar" />}
                             />
                             <Divider />
                         </>
-                    )}
+                    ) : null}
                     <List.Item
                         title="Condition"
                         description={car.condition}
-                        left={(props) => <List.Icon {...props} icon="shield-check" />}
+                        left={props => <List.Icon {...props} icon="shield-check" />}
                     />
-                    {car.notes && (
+                    {car.notes ? (
                         <>
                             <Divider />
                             <View style={styles.notesContainer}>
-                                <Text variant="titleMedium" style={styles.notesTitle}>Notes</Text>
+                                <Text variant="titleMedium" style={styles.notesTitle}>
+                                    Notes
+                                </Text>
                                 <Text variant="bodyMedium">{car.notes}</Text>
                             </View>
                         </>
-                    )}
+                    ) : null}
                 </Surface>
             </ScrollView>
+
+            <ImagePreviewModal
+                visible={previewVisible}
+                imageUrl={car.imageUrl || ''}
+                onDismiss={() => setPreviewVisible(false)}
+            />
         </View>
     );
 };
@@ -105,10 +163,23 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 16,
+        paddingBottom: 32,
+    },
+    heroImageContainer: {
+        width: '100%',
+        height: 220,
+        borderRadius: 12,
+        overflow: 'hidden',
+        marginBottom: 16,
+    },
+    heroImage: {
+        width: '100%',
+        height: '100%',
+        resizeMode: 'cover',
     },
     surface: {
         padding: 8,
-        borderRadius: 8,
+        borderRadius: 12,
     },
     notesContainer: {
         padding: 16,

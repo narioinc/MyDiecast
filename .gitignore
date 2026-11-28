@@ -66,6 +66,12 @@ yarn-error.log
 # testing
 /coverage
 
+# Docusaurus documentation site build & cache
+.docusaurus/
+.cache-loader/
+website/build/
+website/.docusaurus/
+
 # Yarn
 .yarn/*
 !.yarn/patches

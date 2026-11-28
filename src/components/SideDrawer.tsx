@@ -4,7 +4,6 @@ import {
     StyleSheet,
     Animated,
     Dimensions,
-    TouchableOpacity,
     TouchableWithoutFeedback
 } from 'react-native';
 import { Text, IconButton, Divider, useTheme, List } from 'react-native-paper';

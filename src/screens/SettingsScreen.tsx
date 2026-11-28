@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Appbar, List, Switch, useTheme, Divider, Text, Button, Portal, Dialog } from 'react-native-paper';
+import { Appbar, List, useTheme, Divider, Text, Button, Portal, Dialog } from 'react-native-paper';
 import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../context/SettingsContext';
 import { useCollection } from '../context/CollectionContext';

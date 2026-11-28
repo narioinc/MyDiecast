@@ -1,10 +1,37 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { vectorSearchService } from '../services/VectorSearchService';
+import { vectorSearchService, VectorMatch } from '../services/VectorSearchService';
+import {
+    DEFAULT_MODEL_MAKERS,
+    DEFAULT_CAR_MAKES,
+    CAR_MAKE_CATALOG,
+    resolveCanonicalModelMaker,
+    resolveCanonicalCarMake,
+} from '../constants/diecastCatalog';
 
 export interface Car {
     id: string;
+    /** Diecast brand / model maker (e.g., "MINI GT", "Pop Race", "Hot Wheels") */
+    modelMaker: string;
+    /** Real-world car manufacturer / make (e.g., "Mercedes-Benz", "Ferrari", "Porsche") */
+    carMake: string;
+    /** Car model / name (e.g., "190E 2.5-16 Evolution II", "F40", "911 GT3 RS") */
+    model: string;
+    /** Legacy brand alias kept synced for backwards compatibility with imports/tests */
     brand: string;
+    scale: string;
+    year?: string;
+    modelId?: string;
+    condition: string;
+    imageUrl?: string;
+    notes?: string;
+    addedAt?: string;
+}
+
+export type NewCarInput = {
+    modelMaker?: string;
+    carMake?: string;
+    brand?: string;
     model: string;
     scale: string;
     year?: string;
@@ -12,53 +39,176 @@ export interface Car {
     condition: string;
     imageUrl?: string;
     notes?: string;
-}
+    addedAt?: string;
+};
 
-const INITIAL_BRANDS = [
-    'Hot Wheels', 'Matchbox', 'MINIGT', 'Pop race', 'CCA', 'Para64',
-    'Inno64', 'KaidoHouse', 'Bburago', 'Maisto', 'BBR', 'Tomica',
-    'Tarmac Works', 'Solido', 'Greenlight'
-];
+export interface SimilarCarMatch {
+    car: Car;
+    similarity: number;
+}
 
 interface CollectionContextType {
     cars: Car[];
+    modelMakers: string[];
+    carMakes: string[];
+    /** Backwards-compatible alias for carMakes / legacy brands */
     brands: string[];
-    addCar: (car: Omit<Car, 'id'>) => Promise<void>;
+    addCar: (car: NewCarInput) => Promise<Car>;
     removeCar: (id: string) => Promise<void>;
     updateCar: (car: Car) => Promise<void>;
+    addModelMaker: (maker: string) => string;
+    addCarMake: (make: string) => string;
     addBrand: (brand: string) => void;
     shareCollection: () => Promise<void>;
     importCollection: () => Promise<boolean>;
     clearCollection: () => Promise<void>;
     findSimilarCars: (imageUri: string) => Promise<Car[]>;
+    findSimilarCarsWithScores: (imageUri: string) => Promise<SimilarCarMatch[]>;
     isLoading: boolean;
 }
 
 const CollectionContext = createContext<CollectionContextType | undefined>(undefined);
 
 const CARS_STORAGE_KEY = '@mydiecast_cars';
-const BRANDS_STORAGE_KEY = '@mydiecast_brands';
+const MAKERS_STORAGE_KEY = '@mydiecast_model_makers';
+const MAKES_STORAGE_KEY = '@mydiecast_car_makes';
+const LEGACY_BRANDS_STORAGE_KEY = '@mydiecast_brands';
+
+/**
+ * Infers carMake from a model string when migrating legacy records that only stored modelMaker in `brand`.
+ */
+const inferMakeFromModelName = (modelText: string): string => {
+    const lower = modelText.toLowerCase();
+    for (const entry of CAR_MAKE_CATALOG) {
+        if (lower.includes(entry.name.toLowerCase())) {
+            return entry.name;
+        }
+        for (const alias of entry.aliases) {
+            if (alias.length >= 3 && lower.includes(alias)) {
+                return entry.name;
+            }
+        }
+        for (const kw of entry.modelKeywords) {
+            if (kw.length >= 3 && lower.includes(kw)) {
+                return entry.name;
+            }
+        }
+    }
+    return '';
+};
+
+/**
+ * Normalizes any incoming or legacy stored car object so `modelMaker`, `carMake`, `model`, and `brand`
+ * are always populated consistently and canonicalized (e.g., "mercedex" -> "Mercedes-Benz", "minigt" -> "MINI GT").
+ */
+export const normalizeCarRecord = (raw: Partial<Car> & { id: string; model: string }): Car => {
+    let rawMaker = (raw.modelMaker || '').trim();
+    let rawMake = (raw.carMake || '').trim();
+    const rawLegacyBrand = (raw.brand || '').trim();
+
+    // Migrate legacy single `brand` field intelligently if new fields are absent
+    if (!rawMaker && !rawMake && rawLegacyBrand) {
+        const matchedMaker = resolveCanonicalModelMaker(rawLegacyBrand);
+        const matchedMake = resolveCanonicalCarMake(rawLegacyBrand);
+
+        if (matchedMaker) {
+            rawMaker = matchedMaker;
+            rawMake = inferMakeFromModelName(raw.model || '');
+        } else if (matchedMake) {
+            rawMake = matchedMake;
+        } else {
+            // Preserve custom value in modelMaker or carMake
+            rawMaker = rawLegacyBrand;
+        }
+    }
+
+    const canonicalMaker = rawMaker ? (resolveCanonicalModelMaker(rawMaker) || rawMaker) : '';
+    let canonicalMake = rawMake ? (resolveCanonicalCarMake(rawMake) || rawMake) : '';
+
+    if (!canonicalMake && raw.model) {
+        canonicalMake = inferMakeFromModelName(raw.model);
+    }
+
+    const finalMaker = canonicalMaker || 'Unknown Maker';
+    const finalMake = canonicalMake || 'Unknown Make';
+    const legacyBrand = rawLegacyBrand || (canonicalMake || canonicalMaker || 'Unknown');
+
+    return {
+        id: raw.id,
+        modelMaker: finalMaker,
+        carMake: finalMake,
+        model: (raw.model || 'Unknown Model').trim(),
+        brand: legacyBrand,
+        scale: raw.scale || '1:64',
+        year: raw.year,
+        modelId: raw.modelId,
+        condition: raw.condition || 'Mint in Box',
+        imageUrl: raw.imageUrl,
+        notes: raw.notes,
+        addedAt: raw.addedAt,
+    };
+};
 
 export const CollectionProvider = ({ children }: { children: ReactNode }) => {
     const [cars, setCars] = useState<Car[]>([]);
-    const [brands, setBrands] = useState<string[]>(INITIAL_BRANDS);
+    const [modelMakers, setModelMakers] = useState<string[]>(DEFAULT_MODEL_MAKERS);
+    const [carMakes, setCarMakes] = useState<string[]>(DEFAULT_CAR_MAKES);
     const [isLoading, setIsLoading] = useState(true);
 
-    // Load data from AsyncStorage on mount
     useEffect(() => {
         const loadData = async () => {
             try {
-                // Init vector service
                 await vectorSearchService.init();
 
-                const storedCars = await AsyncStorage.getItem(CARS_STORAGE_KEY);
-                const storedBrands = await AsyncStorage.getItem(BRANDS_STORAGE_KEY);
+                const [storedCars, storedMakers, storedMakes, legacyBrands] = await Promise.all([
+                    AsyncStorage.getItem(CARS_STORAGE_KEY),
+                    AsyncStorage.getItem(MAKERS_STORAGE_KEY),
+                    AsyncStorage.getItem(MAKES_STORAGE_KEY),
+                    AsyncStorage.getItem(LEGACY_BRANDS_STORAGE_KEY),
+                ]);
 
-                if (storedCars) setCars(JSON.parse(storedCars));
-                if (storedBrands) {
-                    const parsedBrands = JSON.parse(storedBrands);
-                    setBrands([...new Set([...INITIAL_BRANDS, ...parsedBrands])]);
+                if (storedCars) {
+                    const parsedCars = JSON.parse(storedCars);
+                    if (Array.isArray(parsedCars)) {
+                        const normalizedList = parsedCars.map((c: any) => normalizeCarRecord(c));
+                        setCars(normalizedList);
+
+                        // Lazily backfill missing TFLite embeddings for any stored cars with photos
+                        Promise.resolve().then(async () => {
+                            for (const c of normalizedList) {
+                                if (!c.imageUrl) continue;
+                                const exists = await vectorSearchService.hasEmbedding?.(c.id);
+                                if (!exists) {
+                                    const vec = await vectorSearchService.generateEmbedding(
+                                        c.imageUrl
+                                    );
+                                    if (vec) {
+                                        await vectorSearchService.storeEmbedding(c.id, vec);
+                                    }
+                                }
+                            }
+                        });
+                    }
                 }
+
+                const customMakers: string[] = storedMakers ? JSON.parse(storedMakers) : [];
+                const customMakes: string[] = storedMakes ? JSON.parse(storedMakes) : [];
+
+                if (legacyBrands) {
+                    const parsedLegacy: string[] = JSON.parse(legacyBrands);
+                    for (const item of parsedLegacy) {
+                        if (resolveCanonicalModelMaker(item)) {
+                            customMakers.push(resolveCanonicalModelMaker(item)!);
+                        } else if (resolveCanonicalCarMake(item)) {
+                            customMakes.push(resolveCanonicalCarMake(item)!);
+                        } else if (item) {
+                            customMakers.push(item);
+                        }
+                    }
+                }
+
+                setModelMakers(Array.from(new Set([...DEFAULT_MODEL_MAKERS, ...customMakers])));
+                setCarMakes(Array.from(new Set([...DEFAULT_CAR_MAKES, ...customMakes])));
             } catch (e) {
                 console.error('Failed to load data from storage', e);
             } finally {
@@ -69,27 +219,72 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
         loadData();
     }, []);
 
-    // Save cars whenever they change
     useEffect(() => {
         if (!isLoading) {
             AsyncStorage.setItem(CARS_STORAGE_KEY, JSON.stringify(cars));
         }
     }, [cars, isLoading]);
 
-    // Save brands whenever they change
     useEffect(() => {
         if (!isLoading) {
-            const customBrands = brands.filter(b => !INITIAL_BRANDS.includes(b));
-            AsyncStorage.setItem(BRANDS_STORAGE_KEY, JSON.stringify(customBrands));
+            const customMakers = modelMakers.filter(m => !DEFAULT_MODEL_MAKERS.includes(m));
+            AsyncStorage.setItem(MAKERS_STORAGE_KEY, JSON.stringify(customMakers));
         }
-    }, [brands, isLoading]);
+    }, [modelMakers, isLoading]);
 
-    const addCar = async (car: Omit<Car, 'id'>) => {
-        const id = Math.random().toString(36).substr(2, 9);
-        const newCar = { ...car, id };
-        setCars(prevCars => [...prevCars, newCar]);
+    useEffect(() => {
+        if (!isLoading) {
+            const customMakes = carMakes.filter(m => !DEFAULT_CAR_MAKES.includes(m));
+            AsyncStorage.setItem(MAKES_STORAGE_KEY, JSON.stringify(customMakes));
+        }
+    }, [carMakes, isLoading]);
 
-        // Background embedding generation
+    const addModelMaker = (newMaker: string): string => {
+        const trimmed = newMaker.trim();
+        if (!trimmed) return '';
+        const canonical = resolveCanonicalModelMaker(trimmed) || trimmed;
+        if (!modelMakers.includes(canonical)) {
+            setModelMakers(prev => [...prev, canonical].sort());
+        }
+        return canonical;
+    };
+
+    const addCarMake = (newMake: string): string => {
+        const trimmed = newMake.trim();
+        if (!trimmed) return '';
+        const canonical = resolveCanonicalCarMake(trimmed) || trimmed;
+        if (!carMakes.includes(canonical)) {
+            setCarMakes(prev => [...prev, canonical].sort());
+        }
+        return canonical;
+    };
+
+    const addBrand = (brand: string) => {
+        if (!brand) return;
+        if (resolveCanonicalModelMaker(brand)) {
+            addModelMaker(brand);
+        } else {
+            addCarMake(brand);
+        }
+    };
+
+    const addCar = async (carInput: NewCarInput): Promise<Car> => {
+        const id = Math.random().toString(36).substring(2, 11);
+        const newCar = normalizeCarRecord({
+            ...carInput,
+            id,
+            addedAt: carInput.addedAt || new Date().toISOString(),
+        });
+
+        if (newCar.modelMaker && newCar.modelMaker !== 'Unknown Maker') {
+            addModelMaker(newCar.modelMaker);
+        }
+        if (newCar.carMake && newCar.carMake !== 'Unknown Make') {
+            addCarMake(newCar.carMake);
+        }
+
+        setCars(prevCars => [newCar, ...prevCars]);
+
         if (newCar.imageUrl) {
             try {
                 const vector = await vectorSearchService.generateEmbedding(newCar.imageUrl);
@@ -100,23 +295,33 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
                 console.error('AddCar embedding failed:', e);
             }
         }
+
+        return newCar;
     };
 
     const removeCar = async (id: string) => {
-        setCars(prevCars => prevCars.filter((car) => car.id !== id));
+        setCars(prevCars => prevCars.filter(car => car.id !== id));
         await vectorSearchService.removeEmbedding(id);
     };
 
-    const updateCar = async (updatedCar: Car) => {
-        const oldCar = cars.find(c => c.id === updatedCar.id);
-        setCars(prevCars => prevCars.map((car) => (car.id === updatedCar.id ? updatedCar : car)));
+    const updateCar = async (updatedInput: Car) => {
+        const normalized = normalizeCarRecord(updatedInput);
+        const oldCar = cars.find(c => c.id === normalized.id);
 
-        // Regenerate embedding if image changed
-        if (updatedCar.imageUrl && updatedCar.imageUrl !== oldCar?.imageUrl) {
+        if (normalized.modelMaker && normalized.modelMaker !== 'Unknown Maker') {
+            addModelMaker(normalized.modelMaker);
+        }
+        if (normalized.carMake && normalized.carMake !== 'Unknown Make') {
+            addCarMake(normalized.carMake);
+        }
+
+        setCars(prevCars => prevCars.map(car => (car.id === normalized.id ? normalized : car)));
+
+        if (normalized.imageUrl && normalized.imageUrl !== oldCar?.imageUrl) {
             try {
-                const vector = await vectorSearchService.generateEmbedding(updatedCar.imageUrl);
+                const vector = await vectorSearchService.generateEmbedding(normalized.imageUrl);
                 if (vector) {
-                    await vectorSearchService.storeEmbedding(updatedCar.id, vector);
+                    await vectorSearchService.storeEmbedding(normalized.id, vector);
                 }
             } catch (e) {
                 console.error('UpdateCar embedding failed:', e);
@@ -124,20 +329,28 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
         }
     };
 
-    const findSimilarCars = async (imageUri: string): Promise<Car[]> => {
+    const findSimilarCarsWithScores = async (imageUri: string): Promise<SimilarCarMatch[]> => {
         try {
             const queryVector = await vectorSearchService.generateEmbedding(imageUri);
             if (!queryVector) return [];
 
-            const matches = await vectorSearchService.findSimilar(queryVector);
-            // Map matches back to car objects
+            const matches: VectorMatch[] = await vectorSearchService.findSimilar(queryVector, 8);
             return matches
-                .map(match => cars.find(c => c.id === match.carId))
-                .filter((c): c is Car => !!c);
+                .filter(match => match.similarity >= 0.35)
+                .map(match => {
+                    const car = cars.find(c => c.id === match.carId);
+                    return car ? { car, similarity: match.similarity } : null;
+                })
+                .filter((item): item is SimilarCarMatch => item !== null);
         } catch (e) {
-            console.error('findSimilarCars failed:', e);
+            console.error('findSimilarCarsWithScores failed:', e);
             return [];
         }
+    };
+
+    const findSimilarCars = async (imageUri: string): Promise<Car[]> => {
+        const scored = await findSimilarCarsWithScores(imageUri);
+        return scored.map(s => s.car);
     };
 
     const shareCollection = async () => {
@@ -145,9 +358,11 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
         const Share = require('react-native-share').default;
 
         const collectionData = {
+            version: 2,
             exportedAt: new Date().toISOString(),
             cars,
-            customBrands: brands.filter(b => !INITIAL_BRANDS.includes(b))
+            customModelMakers: modelMakers.filter(m => !DEFAULT_MODEL_MAKERS.includes(m)),
+            customCarMakes: carMakes.filter(m => !DEFAULT_CAR_MAKES.includes(m)),
         };
 
         const jsonPath = `${RNFS.TemporaryDirectoryPath}/MyDiecast_Collection.json`;
@@ -167,12 +382,6 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
         }
     };
 
-    const addBrand = (newBrand: string) => {
-        if (newBrand && !brands.includes(newBrand)) {
-            setBrands(prevBrands => [...prevBrands, newBrand].sort());
-        }
-    };
-
     const importCollection = async () => {
         const { pick } = require('@react-native-documents/picker');
         const RNFS = require('react-native-fs');
@@ -187,10 +396,26 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
                 const importedData = JSON.parse(content);
 
                 if (importedData.cars && Array.isArray(importedData.cars)) {
-                    setCars(importedData.cars);
-                    if (importedData.customBrands) {
-                        setBrands([...new Set([...INITIAL_BRANDS, ...importedData.customBrands])]);
-                    }
+                    const normalizedCars: Car[] = importedData.cars.map((c: any) =>
+                        normalizeCarRecord({
+                            ...c,
+                            id: c.id || Math.random().toString(36).substring(2, 11),
+                        })
+                    );
+                    setCars(normalizedCars);
+
+                    const importedMakers = [
+                        ...(importedData.customModelMakers || []),
+                        ...(importedData.customBrands || []),
+                        ...normalizedCars.map(c => c.modelMaker).filter(m => m && m !== 'Unknown Maker'),
+                    ];
+                    const importedMakes = [
+                        ...(importedData.customCarMakes || []),
+                        ...normalizedCars.map(c => c.carMake).filter(m => m && m !== 'Unknown Make'),
+                    ];
+
+                    setModelMakers(Array.from(new Set([...DEFAULT_MODEL_MAKERS, ...importedMakers])));
+                    setCarMakes(Array.from(new Set([...DEFAULT_CAR_MAKES, ...importedMakes])));
                     return true;
                 }
             }
@@ -204,25 +429,38 @@ export const CollectionProvider = ({ children }: { children: ReactNode }) => {
 
     const clearCollection = async () => {
         setCars([]);
-        setBrands(INITIAL_BRANDS);
-        await AsyncStorage.removeItem(CARS_STORAGE_KEY);
-        await AsyncStorage.removeItem(BRANDS_STORAGE_KEY);
+        setModelMakers(DEFAULT_MODEL_MAKERS);
+        setCarMakes(DEFAULT_CAR_MAKES);
+        await Promise.all([
+            AsyncStorage.removeItem(CARS_STORAGE_KEY),
+            AsyncStorage.removeItem(MAKERS_STORAGE_KEY),
+            AsyncStorage.removeItem(MAKES_STORAGE_KEY),
+            AsyncStorage.removeItem(LEGACY_BRANDS_STORAGE_KEY),
+            vectorSearchService.clearAllEmbeddings(),
+        ]);
     };
 
     return (
-        <CollectionContext.Provider value={{
-            cars,
-            brands,
-            addCar,
-            removeCar,
-            updateCar,
-            addBrand,
-            shareCollection,
-            importCollection,
-            clearCollection,
-            findSimilarCars,
-            isLoading
-        }}>
+        <CollectionContext.Provider
+            value={{
+                cars,
+                modelMakers,
+                carMakes,
+                brands: carMakes,
+                addCar,
+                removeCar,
+                updateCar,
+                addModelMaker,
+                addCarMake,
+                addBrand,
+                shareCollection,
+                importCollection,
+                clearCollection,
+                findSimilarCars,
+                findSimilarCarsWithScores,
+                isLoading,
+            }}
+        >
             {children}
         </CollectionContext.Provider>
     );
