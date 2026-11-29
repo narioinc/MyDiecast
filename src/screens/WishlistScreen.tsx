@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, FlatList, Alert } from 'react-native';
 import {
-    Appbar,
     Button,
     Card,
     Dialog,
@@ -13,6 +12,7 @@ import {
     useTheme,
     List,
 } from 'react-native-paper';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import { useNavigation } from '@react-navigation/native';
 import { useCollection, WishlistItem } from '../context/CollectionContext';
 import {
@@ -154,10 +154,10 @@ const WishlistScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header style={{ backgroundColor: theme.colors.surface }}>
-                <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title="Wishlist / Hunting (ISO)" />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title="Wishlist / Hunting (ISO)"
+                onBack={() => navigation.goBack()}
+            />
 
             <FlatList
                 data={wishlist}

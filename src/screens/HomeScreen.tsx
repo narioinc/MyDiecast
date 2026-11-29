@@ -27,6 +27,7 @@ import Fuse from 'fuse.js';
 import CarCard from '../components/CarCard';
 import ImagePreviewModal from '../components/ImagePreviewModal';
 import SideDrawer from '../components/SideDrawer';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import { SunsetStripeBar, TurboActionFab } from '../components/MotorsportAccents';
 
 type SortOption = 'recent' | 'make' | 'maker' | 'model' | 'year' | 'price';
@@ -252,20 +253,45 @@ const HomeScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header style={{ backgroundColor: theme.colors.surface }}>
-                <Appbar.Action icon="menu" onPress={() => setDrawerVisible(true)} />
-                <Appbar.Content title="MyDiecast" titleStyle={styles.appTitle} />
-                {cars.length > 0 && (
+            <SunsetAppHeader
+                title="MyDiecast"
+                leftAction={
+                    <Appbar.Action
+                        icon="menu"
+                        color="#FFFFFF"
+                        onPress={() => setDrawerVisible(true)}
+                    />
+                }
+                rightActions={
                     <>
+                        {cars.length > 0 && (
+                            <>
+                                <Appbar.Action
+                                    icon={
+                                        viewMode === 'list'
+                                            ? 'view-grid-outline'
+                                            : 'view-list-outline'
+                                    }
+                                    color="#FFFFFF"
+                                    onPress={() =>
+                                        setViewMode(m => (m === 'list' ? 'grid' : 'list'))
+                                    }
+                                />
+                                <Appbar.Action
+                                    icon="sort"
+                                    color="#FFFFFF"
+                                    onPress={() => setSortDialogVisible(true)}
+                                />
+                            </>
+                        )}
                         <Appbar.Action
-                            icon={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
-                            onPress={() => setViewMode(m => (m === 'list' ? 'grid' : 'list'))}
+                            icon="magnify-scan"
+                            color="#FFFFFF"
+                            onPress={() => navigation.navigate('Search')}
                         />
-                        <Appbar.Action icon="sort" onPress={() => setSortDialogVisible(true)} />
                     </>
-                )}
-                <Appbar.Action icon="magnify-scan" onPress={() => navigation.navigate('Search')} />
-            </Appbar.Header>
+                }
+            />
 
             {cars.length === 0 ? (
                 <View style={styles.emptyContainer}>

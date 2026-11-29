@@ -22,6 +22,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useCollection } from '../context/CollectionContext';
 import ImagePreviewModal from '../components/ImagePreviewModal';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GALLERY_WIDTH = SCREEN_WIDTH - 32;
@@ -99,20 +100,31 @@ const CarDetailScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header>
-                <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title={headerTitle} />
-                <Appbar.Action icon="content-copy" onPress={handleClone} />
-                <Appbar.Action
-                    icon="pencil"
-                    onPress={() => navigation.navigate('AddCar', { editCarId: car.id })}
-                />
-                <Appbar.Action
-                    icon="delete-outline"
-                    color={theme.colors.error}
-                    onPress={handleDelete}
-                />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title={headerTitle}
+                onBack={() => navigation.goBack()}
+                rightActions={
+                    <>
+                        <Appbar.Action
+                            icon="content-copy"
+                            color="#FFFFFF"
+                            onPress={handleClone}
+                        />
+                        <Appbar.Action
+                            icon="pencil"
+                            color="#FFFFFF"
+                            onPress={() =>
+                                navigation.navigate('AddCar', { editCarId: car.id })
+                            }
+                        />
+                        <Appbar.Action
+                            icon="delete-outline"
+                            color="#FFDAD6"
+                            onPress={handleDelete}
+                        />
+                    </>
+                }
+            />
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {photos.length > 0 ? (

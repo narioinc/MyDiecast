@@ -24,6 +24,7 @@ import {
 import ImagePreviewModal from '../components/ImagePreviewModal';
 import AutoCropConfirmModal from '../components/AutoCropConfirmModal';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import CarCard from '../components/CarCard';
 
 const SearchScreen = () => {
@@ -228,14 +229,17 @@ const SearchScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header style={{ backgroundColor: theme.colors.surface }}>
-                <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title="Smart Search & Scan" titleStyle={styles.appTitle} />
-                <Appbar.Action
-                    icon="barcode-scan"
-                    onPress={() => setBarcodeModalVisible(true)}
-                />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title="Smart Search & Scan"
+                onBack={() => navigation.goBack()}
+                rightActions={
+                    <Appbar.Action
+                        icon="barcode-scan"
+                        color="#FFFFFF"
+                        onPress={() => setBarcodeModalVisible(true)}
+                    />
+                }
+            />
 
             <View style={styles.searchHeader}>
                 <TextInput

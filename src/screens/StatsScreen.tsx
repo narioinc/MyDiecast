@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
-import { Appbar, Surface, Text, useTheme } from 'react-native-paper';
+import { Surface, Text, useTheme } from 'react-native-paper';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import { useNavigation } from '@react-navigation/native';
 import { useCollection } from '../context/CollectionContext';
 
@@ -149,10 +150,10 @@ const StatsScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header style={{ backgroundColor: theme.colors.surface }}>
-                <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title="Collection Insights" />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title="Collection Insights"
+                onBack={() => navigation.goBack()}
+            />
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.kpiGrid}>

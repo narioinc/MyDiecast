@@ -13,21 +13,23 @@ import SearchScreen from './src/screens/SearchScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import WishlistScreen from './src/screens/WishlistScreen';
 import StatsScreen from './src/screens/StatsScreen';
-import { CollectionProvider } from './src/context/CollectionContext';
+import { CollectionProvider, useCollection } from './src/context/CollectionContext';
 import { SettingsProvider, useSettings } from './src/context/SettingsContext';
+import SplashOverlay from './src/components/SplashOverlay';
 
 const Stack = createNativeStackNavigator();
 
 const MainApp = () => {
     const { isDarkMode } = useSettings();
+    const { isLoading } = useCollection();
     const theme = isDarkMode ? darkTheme : lightTheme;
 
     return (
         <PaperProvider theme={theme}>
             <NavigationContainer theme={theme as any}>
                 <StatusBar
-                    barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-                    backgroundColor={theme.colors.surface}
+                    barStyle="light-content"
+                    backgroundColor="#111622"
                 />
                 <Stack.Navigator screenOptions={{ headerShown: false }}>
                     <Stack.Screen name="Home" component={HomeScreen} />
@@ -39,6 +41,7 @@ const MainApp = () => {
                     <Stack.Screen name="Settings" component={SettingsScreen} />
                 </Stack.Navigator>
             </NavigationContainer>
+            <SplashOverlay isReady={!isLoading} />
         </PaperProvider>
     );
 };

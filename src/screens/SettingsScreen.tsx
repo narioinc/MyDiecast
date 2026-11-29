@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView, Alert } from 'react-native';
-import { Appbar, List, useTheme, Divider, Text, Button, Portal, Dialog } from 'react-native-paper';
+import { List, useTheme, Divider, Text, Button, Portal, Dialog } from 'react-native-paper';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../context/SettingsContext';
 import { useCollection } from '../context/CollectionContext';
@@ -34,10 +35,10 @@ const SettingsScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header>
-                <Appbar.BackAction onPress={() => navigation.goBack()} />
-                <Appbar.Content title="Settings" />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title="Settings"
+                onBack={() => navigation.goBack()}
+            />
 
             <ScrollView>
                 <List.Section>

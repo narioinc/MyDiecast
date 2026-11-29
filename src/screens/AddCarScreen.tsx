@@ -11,7 +11,6 @@ import {
 import {
     TextInput,
     Button,
-    Appbar,
     useTheme,
     Surface,
     Portal,
@@ -43,6 +42,7 @@ import SearchableSelectDialog from '../components/SearchableSelectDialog';
 import OutlinedSelectField from '../components/OutlinedSelectField';
 import AutoCropConfirmModal from '../components/AutoCropConfirmModal';
 import BarcodeScannerModal from '../components/BarcodeScannerModal';
+import SunsetAppHeader from '../components/SunsetAppHeader';
 import { SpinningWheelIcon } from '../components/MotorsportAccents';
 
 const YEARS = Array.from({ length: 100 }, (_, i) => (2027 - i).toString());
@@ -451,13 +451,11 @@ const AddCarScreen = () => {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Appbar.Header>
-                <Appbar.BackAction
-                    onPress={() => navigation.goBack()}
-                    disabled={savingMode !== null}
-                />
-                <Appbar.Content title={existingCar ? 'Edit Diecast' : 'Add New Car'} />
-            </Appbar.Header>
+            <SunsetAppHeader
+                title={existingCar ? 'Edit Diecast' : 'Add New Car'}
+                onBack={() => navigation.goBack()}
+                backDisabled={savingMode !== null}
+            />
 
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
