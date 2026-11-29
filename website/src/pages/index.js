@@ -48,11 +48,21 @@ const FEATURES = [
 
 function HomepageHeader() {
   const {siteConfig} = useDocusaurusContext();
-  const logoUrl = useBaseUrl('/img/logo.png');
+  const bannerUrl = useBaseUrl('/img/github_banner.jpg');
   return (
     <header className={styles.heroBanner}>
       <div className="container">
-        <img src={logoUrl} alt="MyDiecast Logo" className={styles.heroLogo} />
+        <img
+          src={bannerUrl}
+          alt="MyDiecast Sunset Highway Banner"
+          style={{
+            width: '100%',
+            maxWidth: 720,
+            borderRadius: 18,
+            marginBottom: '1.25rem',
+            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.45)',
+          }}
+        />
         <Heading as="h1" className="hero__title">
           {siteConfig.title}
         </Heading>

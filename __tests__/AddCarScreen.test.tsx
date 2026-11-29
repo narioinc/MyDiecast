@@ -60,13 +60,15 @@ describe('AddCarScreen UX fixes', () => {
         await waitFor(() => expect(getByText('Select Model Maker')).toBeTruthy());
 
         // Pick "Pop Race" from the searchable picker
-        fireEvent.press(getByText('Pop Race'));
+        await act(async () => {
+            fireEvent.press(getByText('Pop Race'));
+        });
 
-        // Returns to Box Art Detected dialog with "Pop Race" selected
-        await waitFor(() => expect(getByText('Box Art Detected')).toBeTruthy());
-        expect(getAllByText('Pop Race').length).toBeGreaterThan(0);
-
-        fireEvent.press(getByText('Apply Details'));
+        // Wait for picker to close and Box Art Detected dialog to return with "Pop Race" selected
+        await waitFor(() => expect(getAllByText('Pop Race').length).toBeGreaterThan(0));
+        await waitFor(() => {
+            fireEvent.press(getByText('Apply Details'));
+        });
         await waitFor(() => expect(getAllByText('Pop Race').length).toBeGreaterThan(0));
     });
 

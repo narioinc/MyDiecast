@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, View, TouchableOpacity, Image, Alert } from 'react-native';
+import React, { useRef, useEffect } from 'react';
+import { StyleSheet, View, TouchableOpacity, Image, Alert, Animated } from 'react-native';
 import { Card, Text, IconButton, useTheme, List } from 'react-native-paper';
 import { Car } from '../context/CollectionContext';
 
@@ -13,14 +13,43 @@ interface CarCardProps {
 
 const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarCardProps) => {
     const theme = useTheme();
+    const scale = useRef(new Animated.Value(1)).current;
+    const opacity = useRef(new Animated.Value(0)).current;
 
-    const displayMake =
-        car.carMake && car.carMake !== 'Unknown Make' ? car.carMake : '';
+    useEffect(() => {
+        Animated.timing(opacity, {
+            toValue: 1,
+            duration: 200,
+            useNativeDriver: true,
+        }).start();
+    }, [opacity]);
+
+    const onPressIn = () => {
+        Animated.spring(scale, {
+            toValue: 0.98,
+            speed: 38,
+            bounciness: 4,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const onPressOut = () => {
+        Animated.spring(scale, {
+            toValue: 1,
+            speed: 30,
+            bounciness: 6,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const displayMake = car.carMake && car.carMake !== 'Unknown Make' ? car.carMake : '';
     const displayTitle = displayMake ? `${displayMake} ${car.model}` : car.model;
     const displayMaker =
         car.modelMaker && car.modelMaker !== 'Unknown Maker'
             ? car.modelMaker
             : car.brand || 'Unknown Maker';
+    const primaryImg = car.images?.[0] || car.imageUrl;
+    const photoCount = car.images?.length || (car.imageUrl ? 1 : 0);
 
     const confirmDelete = () => {
         Alert.alert(
@@ -34,14 +63,27 @@ const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarC
     };
 
     return (
-        <Card style={styles.card} onPress={onPress}>
+        <Animated.View style={{ opacity, transform: [{ scale }] }}>
+            <Card
+                style={styles.card}
+                onPress={onPress}
+                onPressIn={onPressIn}
+                onPressOut={onPressOut}
+            >
             <View style={styles.contentRow}>
                 <TouchableOpacity
-                    onPress={car.imageUrl ? onImagePress : onPress}
+                    onPress={primaryImg ? onImagePress : onPress}
                     style={styles.imageContainer}
                 >
-                    {car.imageUrl ? (
-                        <Image source={{ uri: car.imageUrl }} style={styles.thumbnail} />
+                    {primaryImg ? (
+                        <>
+                            <Image source={{ uri: primaryImg }} style={styles.thumbnail} />
+                            {photoCount > 1 ? (
+                                <View style={styles.photoCountBadge}>
+                                    <Text style={styles.photoCountText}>+{photoCount - 1}</Text>
+                                </View>
+                            ) : null}
+                        </>
                     ) : (
                         <View
                             style={[
@@ -74,6 +116,24 @@ const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarC
                                     {displayMaker}
                                 </Text>
                             </View>
+                            {car.quantity > 1 ? (
+                                <View
+                                    style={[
+                                        styles.qtyBadge,
+                                        { backgroundColor: theme.colors.secondaryContainer },
+                                    ]}
+                                >
+                                    <Text
+                                        variant="labelSmall"
+                                        style={{
+                                            color: theme.colors.onSecondaryContainer,
+                                            fontWeight: 'bold',
+                                        }}
+                                    >
+                                        x{car.quantity}
+                                    </Text>
+                                </View>
+                            ) : null}
                             {car.modelId ? (
                                 <Text variant="labelSmall" style={styles.skuText} numberOfLines={1}>
                                     #{car.modelId}
@@ -84,7 +144,7 @@ const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarC
                                     variant="labelSmall"
                                     style={[styles.matchText, { color: theme.colors.primary }]}
                                 >
-                                    {Math.round(similarityScore * 100)}% match
+                                    {Math.round(similarityScore * 100)}%
                                 </Text>
                             ) : null}
                         </View>
@@ -101,10 +161,35 @@ const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarC
                         {displayTitle}
                     </Text>
 
-                    <Text variant="bodySmall" style={styles.metaText}>
+                    <Text variant="bodySmall" style={styles.metaText} numberOfLines={1}>
                         {car.scale} • {car.condition}
                         {car.year ? ` • ${car.year}` : ''}
+                        {car.storageLocation ? ` • ${car.storageLocation}` : ''}
                     </Text>
+
+                    {car.tags && car.tags.length > 0 ? (
+                        <View style={styles.tagsRow}>
+                            {car.tags.slice(0, 3).map(tag => (
+                                <View
+                                    key={tag}
+                                    style={[
+                                        styles.tagPill,
+                                        { backgroundColor: theme.colors.tertiaryContainer },
+                                    ]}
+                                >
+                                    <Text
+                                        variant="labelSmall"
+                                        style={{
+                                            color: theme.colors.onTertiaryContainer,
+                                            fontSize: 10,
+                                        }}
+                                    >
+                                        {tag}
+                                    </Text>
+                                </View>
+                            ))}
+                        </View>
+                    ) : null}
 
                     {car.notes ? (
                         <Text variant="bodySmall" numberOfLines={1} style={styles.notes}>
@@ -113,7 +198,8 @@ const CarCard = ({ car, onPress, onDelete, onImagePress, similarityScore }: CarC
                     ) : null}
                 </View>
             </View>
-        </Card>
+            </Card>
+        </Animated.View>
     );
 };
 
@@ -141,6 +227,20 @@ const styles = StyleSheet.create({
         width: '100%',
         height: '100%',
     },
+    photoCountBadge: {
+        position: 'absolute',
+        right: 4,
+        bottom: 4,
+        backgroundColor: 'rgba(0,0,0,0.68)',
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 6,
+    },
+    photoCountText: {
+        color: '#FFFFFF',
+        fontSize: 10,
+        fontWeight: 'bold',
+    },
     placeholderThumb: {
         width: '100%',
         height: '100%',
@@ -159,11 +259,16 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: 6,
+        gap: 5,
         flex: 1,
     },
     makerBadge: {
         paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+    },
+    qtyBadge: {
+        paddingHorizontal: 6,
         paddingVertical: 2,
         borderRadius: 6,
     },
@@ -183,6 +288,17 @@ const styles = StyleSheet.create({
     metaText: {
         opacity: 0.7,
         marginTop: 2,
+    },
+    tagsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 4,
+        marginTop: 4,
+    },
+    tagPill: {
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+        borderRadius: 5,
     },
     notes: {
         marginTop: 3,

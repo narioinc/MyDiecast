@@ -4,9 +4,11 @@ import {
     StyleSheet,
     Animated,
     Dimensions,
-    TouchableWithoutFeedback
+    TouchableWithoutFeedback,
+    ScrollView,
 } from 'react-native';
 import { Text, IconButton, Divider, useTheme, List } from 'react-native-paper';
+import { SunsetStripeBar } from './MotorsportAccents';
 
 interface SideDrawerProps {
     visible: boolean;
@@ -15,7 +17,7 @@ interface SideDrawerProps {
 }
 
 const { width } = Dimensions.get('window');
-const DRAWER_WIDTH = width * 0.75;
+const DRAWER_WIDTH = width * 0.78;
 
 const SideDrawer = ({ visible, onClose, onItemPress }: SideDrawerProps) => {
     const theme = useTheme();
@@ -57,12 +59,7 @@ const SideDrawer = ({ visible, onClose, onItemPress }: SideDrawerProps) => {
     return (
         <View style={StyleSheet.absoluteFill}>
             <TouchableWithoutFeedback onPress={onClose}>
-                <Animated.View
-                    style={[
-                        styles.overlay,
-                        { opacity: backgroundOpacity }
-                    ]}
-                />
+                <Animated.View style={[styles.overlay, { opacity: backgroundOpacity }]} />
             </TouchableWithoutFeedback>
 
             <Animated.View
@@ -71,36 +68,67 @@ const SideDrawer = ({ visible, onClose, onItemPress }: SideDrawerProps) => {
                     {
                         backgroundColor: theme.colors.surface,
                         transform: [{ translateX }],
-                        width: DRAWER_WIDTH
-                    }
+                        width: DRAWER_WIDTH,
+                    },
                 ]}
             >
                 <View style={[styles.header, { backgroundColor: theme.colors.primaryContainer }]}>
-                    <IconButton icon="car" size={32} iconColor={theme.colors.onPrimaryContainer} />
-                    <Text variant="titleLarge" style={{ color: theme.colors.onPrimaryContainer, fontWeight: 'bold' }}>
-                        MyDiecast
-                    </Text>
+                    <IconButton
+                        icon="tire"
+                        size={30}
+                        iconColor={theme.colors.onPrimaryContainer}
+                    />
+                    <View>
+                        <Text
+                            variant="titleLarge"
+                            style={{ color: theme.colors.onPrimaryContainer, fontWeight: 'bold' }}
+                        >
+                            MyDiecast
+                        </Text>
+                        <Text
+                            variant="labelSmall"
+                            style={{ color: theme.colors.onPrimaryContainer, opacity: 0.75 }}
+                        >
+                            Sunset Highway Garage
+                        </Text>
+                    </View>
                 </View>
+                <SunsetStripeBar height={4} />
 
-                <View style={styles.menuItems}>
+                <ScrollView style={styles.menuItems}>
                     <List.Item
-                        title="Search Collection"
-                        left={props => <List.Icon {...props} icon="magnify" />}
+                        title="Smart Search & Scan"
+                        left={props => <List.Icon {...props} icon="magnify-scan" />}
                         onPress={() => onItemPress('search')}
+                    />
+                    <List.Item
+                        title="Wishlist / Hunting (ISO)"
+                        left={props => <List.Icon {...props} icon="heart-outline" />}
+                        onPress={() => onItemPress('wishlist')}
+                    />
+                    <List.Item
+                        title="Collection Insights & Spend"
+                        left={props => <List.Icon {...props} icon="chart-bar" />}
+                        onPress={() => onItemPress('stats')}
                     />
                     <Divider />
                     <List.Item
-                        title="Share Collection"
-                        left={props => <List.Icon {...props} icon="share-variant" />}
-                        onPress={() => onItemPress('share')}
+                        title="Full Backup with Photos (.ZIP)"
+                        left={props => <List.Icon {...props} icon="folder-zip-outline" />}
+                        onPress={() => onItemPress('exportZip')}
                     />
                     <List.Item
-                        title="Export (Save as JSON)"
+                        title="Export Spreadsheet (.CSV)"
+                        left={props => <List.Icon {...props} icon="file-delimited-outline" />}
+                        onPress={() => onItemPress('exportCsv')}
+                    />
+                    <List.Item
+                        title="Export Metadata (.JSON)"
                         left={props => <List.Icon {...props} icon="file-export" />}
                         onPress={() => onItemPress('export')}
                     />
                     <List.Item
-                        title="Import Collection"
+                        title="Import Backup (.JSON / .ZIP)"
                         left={props => <List.Icon {...props} icon="file-import" />}
                         onPress={() => onItemPress('import')}
                     />
@@ -110,10 +138,12 @@ const SideDrawer = ({ visible, onClose, onItemPress }: SideDrawerProps) => {
                         left={props => <List.Icon {...props} icon="cog" />}
                         onPress={() => onItemPress('settings')}
                     />
-                </View>
+                </ScrollView>
 
                 <View style={styles.footer}>
-                    <Text variant="labelSmall" style={{ opacity: 0.5 }}>v1.0.0 • Premium Edition</Text>
+                    <Text variant="labelSmall" style={{ opacity: 0.5 }}>
+                        MyDiecast • Offline Collector Edition
+                    </Text>
                 </View>
             </Animated.View>
         </View>
@@ -132,8 +162,8 @@ const styles = StyleSheet.create({
         zIndex: 1000,
     },
     header: {
-        padding: 24,
-        paddingTop: 48,
+        padding: 20,
+        paddingTop: 46,
         alignItems: 'center',
         flexDirection: 'row',
     },
@@ -144,7 +174,7 @@ const styles = StyleSheet.create({
     footer: {
         padding: 16,
         alignItems: 'center',
-    }
+    },
 });
 
 export default SideDrawer;

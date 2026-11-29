@@ -810,6 +810,31 @@ export const CONDITIONS: string[] = [
     'Custom / Modified',
 ];
 
+export const DEFAULT_COLLECTOR_TAGS: string[] = [
+    'Chase',
+    'Raw Chase',
+    'Super Treasure Hunt',
+    'Treasure Hunt',
+    'Event Exclusive',
+    'Mijo Exclusive',
+    'RLC',
+    'Wheel Swap',
+    'Custom',
+    'Signed',
+    'Error',
+];
+
+export const DEFAULT_STORAGE_LOCATIONS: string[] = [
+    'Display Case A',
+    'Display Case B',
+    'Acrylic Case',
+    'Wall Pegboard',
+    'Office Desk',
+    'Storage Bin #1',
+    'Storage Bin #2',
+    'Boxed Closet',
+];
+
 /**
  * Resolves a raw user or OCR string to a canonical Model Maker if matched,
  * otherwise returns the trimmed input.

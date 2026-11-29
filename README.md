@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/app_icon.png" alt="MyDiecast Logo" width="120" />
+  <img src="assets/github_banner.jpg" alt="MyDiecast — Sunset Highway Banner" width="100%" />
 </p>
 
 <h1 align="center">MyDiecast</h1>
 
 <p align="center">
   <strong>A privacy-first, offline AI collection manager for diecast scale-model enthusiasts.</strong><br/>
-  Built with React Native, on-device ML Kit OCR, and TensorFlow Lite visual search.
+  Built with React Native, on-device ML Kit OCR & Live Barcode Scanning, and TensorFlow Lite visual search.
 </p>
 
 ---

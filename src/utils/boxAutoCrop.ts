@@ -3,6 +3,11 @@ import decodeJpeg from 'jpeg-js';
 import { Buffer } from 'buffer';
 import TextRecognition from '@react-native-ml-kit/text-recognition';
 
+// Ensure globalThis.Buffer exists in Hermes for jpeg-js encoder
+if (typeof (globalThis as any).Buffer === 'undefined') {
+    (globalThis as any).Buffer = Buffer;
+}
+
 export interface NormalizedCropRect {
     /** Left offset in [0..1] */
     x: number;

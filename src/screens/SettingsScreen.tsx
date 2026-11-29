@@ -9,7 +9,13 @@ const SettingsScreen = () => {
     const theme = useTheme();
     const navigation = useNavigation();
     const { themeMode, setThemeMode } = useSettings();
-    const { clearCollection, importCollection } = useCollection();
+    const {
+        clearCollection,
+        importCollection,
+        exportBackupZip,
+        exportCsv,
+        shareCollection,
+    } = useCollection();
 
     const [clearDialogVisible, setClearDialogVisible] = useState(false);
 
@@ -23,8 +29,6 @@ const SettingsScreen = () => {
         const success = await importCollection();
         if (success) {
             Alert.alert('Success', 'Collection imported successfully!');
-        } else {
-            // Error already logged or user cancelled
         }
     };
 
@@ -40,7 +44,13 @@ const SettingsScreen = () => {
                     <List.Subheader>Appearance</List.Subheader>
                     <List.Item
                         title="Dark Mode"
-                        description={themeMode === 'system' ? 'Following system' : themeMode === 'dark' ? 'On' : 'Off'}
+                        description={
+                            themeMode === 'system'
+                                ? 'Following system'
+                                : themeMode === 'dark'
+                                ? 'On'
+                                : 'Off'
+                        }
                         left={props => <List.Icon {...props} icon="theme-light-dark" />}
                         right={() => (
                             <View style={styles.themeToggle}>
@@ -76,17 +86,37 @@ const SettingsScreen = () => {
                 <Divider />
 
                 <List.Section>
-                    <List.Subheader>Data Management</List.Subheader>
+                    <List.Subheader>Backups & Portability</List.Subheader>
                     <List.Item
-                        title="Import Collection"
-                        description="Restore from a JSON file"
+                        title="Full Backup with Photos (.ZIP)"
+                        description="Export collection, wishlist, and all car photos"
+                        left={props => <List.Icon {...props} icon="folder-zip-outline" />}
+                        onPress={exportBackupZip}
+                    />
+                    <List.Item
+                        title="Export Spreadsheet (.CSV)"
+                        description="Open in Excel, Google Sheets, or Numbers"
+                        left={props => <List.Icon {...props} icon="file-delimited-outline" />}
+                        onPress={exportCsv}
+                    />
+                    <List.Item
+                        title="Export Metadata (.JSON)"
+                        description="Lightweight JSON backup"
+                        left={props => <List.Icon {...props} icon="file-export" />}
+                        onPress={shareCollection}
+                    />
+                    <List.Item
+                        title="Import Backup"
+                        description="Restore from a .JSON or .ZIP backup file"
                         left={props => <List.Icon {...props} icon="file-import" />}
                         onPress={handleImport}
                     />
                     <List.Item
                         title="Clear Database"
-                        description="Permanently delete all cars and brands"
-                        left={props => <List.Icon {...props} icon="delete-forever" color={theme.colors.error} />}
+                        description="Permanently delete all cars, wishlist, and custom tags"
+                        left={props => (
+                            <List.Icon {...props} icon="delete-forever" color={theme.colors.error} />
+                        )}
                         titleStyle={{ color: theme.colors.error }}
                         onPress={() => setClearDialogVisible(true)}
                     />
@@ -98,21 +128,29 @@ const SettingsScreen = () => {
                     <List.Subheader>About</List.Subheader>
                     <List.Item
                         title="Version"
-                        description="1.0.0"
+                        description="1.1.0 (Offline Collector Edition)"
                         left={props => <List.Icon {...props} icon="information" />}
                     />
                 </List.Section>
             </ScrollView>
 
             <Portal>
-                <Dialog visible={clearDialogVisible} onDismiss={() => setClearDialogVisible(false)}>
+                <Dialog
+                    visible={clearDialogVisible}
+                    onDismiss={() => setClearDialogVisible(false)}
+                >
                     <Dialog.Title>Clear Database?</Dialog.Title>
                     <Dialog.Content>
-                        <Text variant="bodyMedium">This action cannot be undone. All your diecast records and custom brands will be permanently deleted.</Text>
+                        <Text variant="bodyMedium">
+                            This action cannot be undone. All your diecast records, wishlist items,
+                            and custom tags will be permanently deleted.
+                        </Text>
                     </Dialog.Content>
                     <Dialog.Actions>
                         <Button onPress={() => setClearDialogVisible(false)}>Cancel</Button>
-                        <Button onPress={handleClearDB} textColor={theme.colors.error}>Clear Everything</Button>
+                        <Button onPress={handleClearDB} textColor={theme.colors.error}>
+                            Clear Everything
+                        </Button>
                     </Dialog.Actions>
                 </Dialog>
             </Portal>
@@ -131,7 +169,7 @@ const styles = StyleSheet.create({
     modeButton: {
         marginHorizontal: 2,
         borderRadius: 4,
-    }
+    },
 });
 
 export default SettingsScreen;

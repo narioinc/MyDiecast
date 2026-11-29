@@ -23,12 +23,13 @@ import {
 } from '../utils/boxAutoCrop';
 import ImagePreviewModal from '../components/ImagePreviewModal';
 import AutoCropConfirmModal from '../components/AutoCropConfirmModal';
+import BarcodeScannerModal from '../components/BarcodeScannerModal';
 import CarCard from '../components/CarCard';
 
 const SearchScreen = () => {
     const theme = useTheme();
     const navigation = useNavigation<any>();
-    const { cars, removeCar, findSimilarCarsWithScores } = useCollection();
+    const { cars, wishlist, removeCar, findSimilarCarsWithScores } = useCollection();
 
     const [searchQuery, setSearchQuery] = useState('');
     const [isScanning, setIsScanning] = useState(false);
@@ -38,21 +39,22 @@ const SearchScreen = () => {
         imageUri: string;
         detection: BoxArtDetectionResult;
     } | null>(null);
-    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+    const [previewUrls, setPreviewUrls] = useState<string[]>([]);
 
     const [cropSession, setCropSession] = useState<{
         mode: 'box' | 'visual';
         analysis: AutoCropAnalysis;
     } | null>(null);
     const [isApplyingCrop, setIsApplyingCrop] = useState(false);
+    const [barcodeModalVisible, setBarcodeModalVisible] = useState(false);
 
     const indexedCars = useMemo(
         () =>
             cars.map(car => ({
                 car,
                 composite: `${car.modelMaker} ${car.carMake} ${car.model} ${car.modelId || ''} ${
-                    car.notes || ''
-                }`,
+                    car.barcode || ''
+                } ${car.storageLocation || ''} ${(car.tags || []).join(' ')} ${car.notes || ''}`,
                 makeAndModel: `${car.carMake} ${car.model}`,
             })),
         [cars]
@@ -98,7 +100,11 @@ const SearchScreen = () => {
             setSearchQuery('');
             setVisualResults([]);
             try {
-                const detection = await boxArtDetectionService.analyzeBoxArt(croppedUri, cars);
+                const detection = await boxArtDetectionService.analyzeBoxArt(
+                    croppedUri,
+                    cars,
+                    wishlist
+                );
                 setBoxScanState({ imageUri: croppedUri, detection });
             } catch (e) {
                 console.error('Box Art Lookup failed', e);
@@ -162,21 +168,30 @@ const SearchScreen = () => {
         }
     };
 
-    const handleAddScannedToCollection = () => {
+    const handleAddScannedToCollection = (fromWishlistId?: string) => {
         if (!boxScanState) return;
         const { detection, imageUri } = boxScanState;
         navigation.navigate('AddCar', {
+            fromWishlistId,
             prefill: {
                 modelMaker:
                     detection.modelMaker !== 'Unknown Maker' ? detection.modelMaker : '',
                 carMake: detection.carMake !== 'Unknown Make' ? detection.carMake : '',
                 model: detection.model !== 'Unknown Model' ? detection.model : '',
                 modelId: detection.modelId || '',
+                barcode: detection.barcode || '',
                 scale: detection.scale || '1:64',
                 year: detection.year || '',
                 imageUrl: imageUri,
             },
         });
+    };
+
+    const handleLiveBarcodeLookup = (code: string) => {
+        setBarcodeModalVisible(false);
+        setSearchQuery(code);
+        setVisualResults([]);
+        setBoxScanState(null);
     };
 
     const activeMatches: SimilarCarMatch[] = useMemo(() => {
@@ -192,7 +207,14 @@ const SearchScreen = () => {
                 similarityScore={visualResults.length > 0 || boxScanState ? item.similarity : undefined}
                 onPress={() => navigation.navigate('CarDetail', { carId: item.car.id })}
                 onDelete={() => removeCar(item.car.id)}
-                onImagePress={() => item.car.imageUrl && setPreviewUrl(item.car.imageUrl)}
+                onImagePress={() => {
+                    const imgs = item.car.images?.length
+                        ? item.car.images
+                        : item.car.imageUrl
+                        ? [item.car.imageUrl]
+                        : [];
+                    if (imgs.length > 0) setPreviewUrls(imgs);
+                }}
             />
         </View>
     );
@@ -202,16 +224,22 @@ const SearchScreen = () => {
         !boxScanState.detection.alreadyOwned &&
         boxScanState.detection.ownedMatches.length > 0;
 
+    const matchedWish = boxScanState?.detection.wishlistMatches?.[0];
+
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
             <Appbar.Header style={{ backgroundColor: theme.colors.surface }}>
                 <Appbar.BackAction onPress={() => navigation.goBack()} />
                 <Appbar.Content title="Smart Search & Scan" titleStyle={styles.appTitle} />
+                <Appbar.Action
+                    icon="barcode-scan"
+                    onPress={() => setBarcodeModalVisible(true)}
+                />
             </Appbar.Header>
 
             <View style={styles.searchHeader}>
                 <TextInput
-                    label="Search MINI GT, Pop Race, Mercedes-Benz, F40..."
+                    label="Search Maker, Make, Car, SKU, Barcode, Tag..."
                     value={searchQuery}
                     onChangeText={t => {
                         setSearchQuery(t);
@@ -237,7 +265,7 @@ const SearchScreen = () => {
                         loading={isScanning}
                         style={[styles.actionButton, { flex: 1, marginRight: 8 }]}
                     >
-                        Scan Box / Car
+                        Scan Box / Barcode
                     </Button>
                     <Button
                         icon="image-search"
@@ -253,6 +281,31 @@ const SearchScreen = () => {
                     </Button>
                 </View>
             </View>
+
+            {matchedWish && (
+                <View style={styles.scanResultWrapper}>
+                    <Surface style={[styles.scanBanner, styles.wishlistBorder]} elevation={1}>
+                        <Text variant="titleSmall" style={{ fontWeight: 'bold' }}>
+                            On Your Wishlist!
+                        </Text>
+                        <Text variant="bodySmall" style={{ opacity: 0.85, marginTop: 2 }}>
+                            {matchedWish.modelMaker} • {matchedWish.carMake} {matchedWish.model}
+                            {matchedWish.targetPrice !== undefined
+                                ? ` (Target: $${matchedWish.targetPrice.toFixed(2)})`
+                                : ''}
+                        </Text>
+                        <Button
+                            mode="contained"
+                            icon="cart-check"
+                            compact
+                            style={{ marginTop: 8 }}
+                            onPress={() => handleAddScannedToCollection(matchedWish.id)}
+                        >
+                            Bought It! Move to Collection
+                        </Button>
+                    </Surface>
+                </View>
+            )}
 
             {boxScanState && (
                 <View style={styles.scanResultWrapper}>
@@ -282,6 +335,9 @@ const SearchScreen = () => {
                                     {boxScanState.detection.modelId
                                         ? ` (#${boxScanState.detection.modelId})`
                                         : ''}
+                                    {boxScanState.detection.barcode
+                                        ? ` • Barcode ${boxScanState.detection.barcode}`
+                                        : ''}
                                 </Text>
                             </View>
                             <IconButton
@@ -294,7 +350,7 @@ const SearchScreen = () => {
                             mode={boxScanState.detection.alreadyOwned ? 'outlined' : 'contained'}
                             icon="plus"
                             compact
-                            onPress={handleAddScannedToCollection}
+                            onPress={() => handleAddScannedToCollection()}
                             style={{ marginTop: 8 }}
                         >
                             {boxScanState.detection.alreadyOwned
@@ -332,7 +388,7 @@ const SearchScreen = () => {
                         <View style={styles.searchGuide}>
                             <List.Icon icon="magnify-scan" />
                             <Text variant="bodyLarge" style={styles.guideText}>
-                                Type any Model Maker (MINI GT, Pop Race), Car Make (Mercedes-Benz, Ferrari), or Car Name — or scan a car or box art to check if you own it!
+                                Search by Maker, Make, Car Name, SKU, Barcode, Tag, or Storage Location — or scan any box, barcode, or loose car!
                             </Text>
                         </View>
                     )
@@ -357,10 +413,17 @@ const SearchScreen = () => {
                 onConfirm={handleConfirmCrop}
             />
 
+            <BarcodeScannerModal
+                visible={barcodeModalVisible}
+                title="Scan Barcode to Search"
+                onClose={() => setBarcodeModalVisible(false)}
+                onBarcodeScanned={handleLiveBarcodeLookup}
+            />
+
             <ImagePreviewModal
-                visible={!!previewUrl}
-                imageUrl={previewUrl || ''}
-                onDismiss={() => setPreviewUrl(null)}
+                visible={previewUrls.length > 0}
+                imageUrls={previewUrls}
+                onDismiss={() => setPreviewUrls([])}
             />
         </View>
     );
@@ -399,6 +462,10 @@ const styles = StyleSheet.create({
     scanBannerHeader: {
         flexDirection: 'row',
         alignItems: 'center',
+    },
+    wishlistBorder: {
+        borderColor: '#FFC107',
+        borderWidth: 1.5,
     },
     ownedBorder: {
         borderColor: '#4CAF50',

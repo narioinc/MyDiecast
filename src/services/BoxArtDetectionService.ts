@@ -1,6 +1,7 @@
 import TextRecognition from '@react-native-ml-kit/text-recognition';
+import BarcodeScanning from '@react-native-ml-kit/barcode-scanning';
 import Fuse from 'fuse.js';
-import { Car, SimilarCarMatch } from '../context/CollectionContext';
+import { Car, WishlistItem, SimilarCarMatch } from '../context/CollectionContext';
 import { parseBoxArtRecognition, ParsedDiecastInfo } from '../utils/ocrParser';
 import { vectorSearchService } from './VectorSearchService';
 
@@ -11,6 +12,8 @@ export interface BoxArtDetectionResult extends ParsedDiecastInfo {
     ownedMatches: SimilarCarMatch[];
     /** True if match confidence indicates user owns this car */
     alreadyOwned: boolean;
+    /** Matching items from the user's Wishlist ("Hunting / ISO" list) */
+    wishlistMatches: WishlistItem[];
 }
 
 const tokenizeWords = (text: string): string[] =>
@@ -20,21 +23,39 @@ const tokenizeWords = (text: string): string[] =>
         .split(/\s+/)
         .filter(t => t.length >= 2);
 
-/**
- * Computes how strongly a collection car matches the OCR-parsed info + raw OCR text.
- * Avoids Fuse.js's short-field penalty when multi-word queries span maker + make + model.
- */
-const scoreCollectionTextMatch = (
+const scoreRecordTextMatch = (
     parsed: ParsedDiecastInfo,
     rawOcrText: string,
-    car: Car
+    record: {
+        modelMaker?: string;
+        carMake?: string;
+        model: string;
+        modelId?: string;
+        barcode?: string;
+    }
 ): number => {
     let bestScore = 0;
 
-    // 1. SKU / Model ID exact or base-code match (e.g., MGT00542 vs MGT00542-L, PR64-0098 vs PR640098)
-    if (parsed.modelId && car.modelId) {
+    // 0. Exact UPC/EAN Barcode match -> 0.99 instant certainty!
+    if (parsed.barcode && record.barcode) {
+        const cleanA = parsed.barcode.replace(/\D/g, '');
+        const cleanB = record.barcode.replace(/\D/g, '');
+        if (cleanA.length >= 8 && cleanA === cleanB) {
+            return 0.99;
+        }
+    }
+    if (record.barcode) {
+        const cleanRecBc = record.barcode.replace(/\D/g, '');
+        const cleanRawDigits = rawOcrText.replace(/\D/g, '');
+        if (cleanRecBc.length >= 8 && cleanRawDigits.includes(cleanRecBc)) {
+            return 0.99;
+        }
+    }
+
+    // 1. SKU / Model ID exact or base-code match
+    if (parsed.modelId && record.modelId) {
         const cleanA = parsed.modelId.toLowerCase().replace(/[^a-z0-9]/g, '');
-        const cleanB = car.modelId.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const cleanB = record.modelId.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (cleanA.length >= 4 && cleanB.length >= 4) {
             if (cleanA === cleanB) {
                 bestScore = Math.max(bestScore, 0.98);
@@ -44,16 +65,15 @@ const scoreCollectionTextMatch = (
         }
     }
 
-    // Also check if car's SKU appears anywhere directly in raw OCR text
-    if (car.modelId) {
-        const cleanCarSku = car.modelId.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (record.modelId) {
+        const cleanCarSku = record.modelId.toLowerCase().replace(/[^a-z0-9]/g, '');
         const cleanRaw = rawOcrText.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (cleanCarSku.length >= 4 && cleanRaw.includes(cleanCarSku)) {
             bestScore = Math.max(bestScore, 0.95);
         }
     }
 
-    // 2. Token & phrase overlap between scanned text and collection car's model/make/maker
+    // 2. Token & phrase overlap
     const scanCorpus = [
         rawOcrText,
         parsed.modelMaker !== 'Unknown Maker' ? parsed.modelMaker : '',
@@ -64,7 +84,7 @@ const scoreCollectionTextMatch = (
         .toLowerCase();
 
     const scanTokenSet = new Set(tokenizeWords(scanCorpus));
-    const modelTokens = tokenizeWords(car.model);
+    const modelTokens = tokenizeWords(record.model);
 
     if (modelTokens.length > 0 && scanTokenSet.size > 0) {
         let matchedModelTokens = 0;
@@ -76,16 +96,17 @@ const scoreCollectionTextMatch = (
         const modelCoverage = matchedModelTokens / modelTokens.length;
 
         const makeMatched =
-            car.carMake &&
-            car.carMake !== 'Unknown Make' &&
-            (parsed.carMake.toLowerCase() === car.carMake.toLowerCase() ||
-                scanCorpus.includes(car.carMake.toLowerCase()));
+            !!record.carMake &&
+            record.carMake !== 'Unknown Make' &&
+            (parsed.carMake.toLowerCase() === record.carMake.toLowerCase() ||
+                scanCorpus.includes(record.carMake.toLowerCase()));
 
         const makerMatched =
-            car.modelMaker &&
-            car.modelMaker !== 'Unknown Maker' &&
-            (parsed.modelMaker.toLowerCase() === car.modelMaker.toLowerCase() ||
-                scanCorpus.includes(car.modelMaker.toLowerCase()));
+            !!record.modelMaker &&
+            record.modelMaker !== 'Unknown Maker' &&
+            record.modelMaker !== 'Any Maker' &&
+            (parsed.modelMaker.toLowerCase() === record.modelMaker.toLowerCase() ||
+                scanCorpus.includes(record.modelMaker.toLowerCase()));
 
         if (modelCoverage >= 0.99) {
             const bonus = (makeMatched ? 0.08 : 0) + (makerMatched ? 0.06 : 0);
@@ -103,14 +124,12 @@ const scoreCollectionTextMatch = (
 };
 
 class BoxArtDetectionService {
-    /**
-     * Runs local on-device models on a cropped box art or car photo:
-     * 1. On-device ML Kit Text Recognition (spatial blocks + diecast box-art parser)
-     * 2. On-device TensorFlow Lite MobileNetV2 visual embeddings + local SQLite cosine similarity
-     * 3. Multi-modal ownership matching with forgiving thresholds so owned cars reliably surface
-     */
-    async analyzeBoxArt(imageUri: string, existingCars: Car[]): Promise<BoxArtDetectionResult> {
-        const [ocrResult, queryVector] = await Promise.all([
+    async analyzeBoxArt(
+        imageUri: string,
+        existingCars: Car[],
+        wishlist: WishlistItem[] = []
+    ): Promise<BoxArtDetectionResult> {
+        const [ocrResult, queryVector, nativeBarcodes] = await Promise.all([
             TextRecognition.recognize(imageUri).catch(err => {
                 console.warn('BoxArtDetectionService: ML Kit OCR error:', err);
                 return { text: '', blocks: [] };
@@ -119,12 +138,18 @@ class BoxArtDetectionService {
                 console.warn('BoxArtDetectionService: TFLite embedding error:', err);
                 return null;
             }),
+            BarcodeScanning.scan(imageUri).catch(() => []),
         ]);
 
         const parsed: ParsedDiecastInfo = parseBoxArtRecognition(ocrResult);
+        if (!parsed.barcode && Array.isArray(nativeBarcodes) && nativeBarcodes.length > 0) {
+            const firstCode = nativeBarcodes.find(b => !!b.value);
+            if (firstCode?.value) {
+                parsed.barcode = firstCode.value.trim();
+            }
+        }
         let detectionSource: 'ocr' | 'ocr+visual' | 'visual' = 'ocr';
 
-        // Query local TFLite vector database for visually similar boxes/cars
         let visualMatches: SimilarCarMatch[] = [];
         if (queryVector && existingCars.length > 0) {
             const rawMatches = await vectorSearchService.findSimilar(queryVector, 8);
@@ -136,7 +161,6 @@ class BoxArtDetectionService {
                 .filter((item): item is SimilarCarMatch => item !== null);
         }
 
-        // Use local visual similarity to fill in Model Maker / Car Make / Model when scanning loose cars or graphic logos
         const topVisual = visualMatches[0];
         if (topVisual && topVisual.similarity >= 0.66) {
             if (
@@ -170,17 +194,15 @@ class BoxArtDetectionService {
 
         const textScoreById = new Map<string, number>();
         const visualScoreById = new Map<string, number>();
-
-        // 1. Score all cars via SKU + token/phrase coverage
         const rawOcrText = ocrResult?.text || '';
+
         for (const car of existingCars) {
-            const tScore = scoreCollectionTextMatch(parsed, rawOcrText, car);
+            const tScore = scoreRecordTextMatch(parsed, rawOcrText, car);
             if (tScore > 0) {
                 textScoreById.set(car.id, tScore);
             }
         }
 
-        // 2. Composite Fuse.js search with ignoreLocation:true so multi-word queries match cleanly
         if (existingCars.length > 0 && parsed.model !== 'Unknown Model') {
             const indexedDocs = existingCars.map(car => ({
                 car,
@@ -216,14 +238,12 @@ class BoxArtDetectionService {
             }
         }
 
-        // 3. Record visual similarity scores (lowered floor to 0.38 so visual candidates reliably surface)
         for (const vm of visualMatches) {
             if (vm.similarity >= 0.38) {
                 visualScoreById.set(vm.car.id, vm.similarity);
             }
         }
 
-        // 4. Fuse text and visual scores per car (synergy boost when both text & visual signals match!)
         const allCandidateIds = new Set<string>([
             ...textScoreById.keys(),
             ...visualScoreById.keys(),
@@ -239,7 +259,6 @@ class BoxArtDetectionService {
 
             let combined = Math.max(tSim, vSim);
             if (tSim >= 0.42 && vSim >= 0.4) {
-                // Both OCR and visual TFLite agree on this car
                 combined = Math.min(0.99, combined + 0.14);
             }
 
@@ -250,15 +269,20 @@ class BoxArtDetectionService {
 
         mergedMatches.sort((a, b) => b.similarity - a.similarity);
         const topMatches = mergedMatches.slice(0, 6);
-
-        // Lowered ownership threshold to 0.60 so angled/handheld scans of owned cars trigger "In Your Collection!"
         const alreadyOwned = topMatches.some(m => m.similarity >= 0.6);
+
+        // Check Wishlist matches ("On Your Wishlist!" store alert)
+        const wishlistMatches: WishlistItem[] = wishlist.filter(item => {
+            const wScore = scoreRecordTextMatch(parsed, rawOcrText, item);
+            return wScore >= 0.6;
+        });
 
         return {
             ...parsed,
             detectionSource,
             ownedMatches: topMatches,
             alreadyOwned,
+            wishlistMatches,
         };
     }
 }

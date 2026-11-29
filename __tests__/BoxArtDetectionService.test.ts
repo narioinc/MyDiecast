@@ -18,6 +18,9 @@ describe('BoxArtDetectionService', () => {
             modelId: 'MGT00542',
             scale: '1:64',
             condition: 'Mint in Box',
+            quantity: 1,
+            tags: [],
+            images: [],
         },
         {
             id: 'c2',
@@ -28,6 +31,9 @@ describe('BoxArtDetectionService', () => {
             modelId: 'PR640098',
             scale: '1:64',
             condition: 'Mint in Box',
+            quantity: 1,
+            tags: [],
+            images: [],
         },
     ];
 

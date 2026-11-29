@@ -125,6 +125,27 @@ class VectorSearchService {
         }
     }
 
+    /**
+     * Indexes all photos attached to a car (box art, loose car, baseplate, etc.)
+     * so Visual Match recognizes the car from any angle or packaging state.
+     */
+    async storeEmbeddingsForCar(carId: string, imageUris: string[]) {
+        await this.removeEmbedding(carId);
+        for (let i = 0; i < imageUris.length; i++) {
+            const uri = imageUris[i];
+            if (!uri) continue;
+            try {
+                const vec = await this.generateEmbedding(uri);
+                if (vec) {
+                    const key = i === 0 ? carId : `${carId}::${i}`;
+                    await this.storeEmbedding(key, vec);
+                }
+            } catch (e) {
+                console.error(`Failed indexing photo ${i} for car ${carId}:`, e);
+            }
+        }
+    }
+
     private extractRows(queryResult: any): any[] {
         if (!queryResult || !queryResult.rows) {
             return [];
@@ -158,10 +179,11 @@ class VectorSearchService {
                 return [];
             }
 
-            const matches: VectorMatch[] = [];
+            // Deduplicate multi-photo embeddings per car, keeping highest similarity score
+            const bestByCarId = new Map<string, number>();
 
             for (const row of rows) {
-                if (!row || !row.vector) {
+                if (!row || !row.vector || !row.carId) {
                     continue;
                 }
 
@@ -176,14 +198,20 @@ class VectorSearchService {
                                   vectorData.byteLength / 4
                               );
                     const similarity = this.cosineSimilarity(queryVector, storedVector);
-                    matches.push({ carId: row.carId, similarity });
+                    if (isNaN(similarity)) continue;
+
+                    const baseCarId = String(row.carId).split('::')[0];
+                    const prev = bestByCarId.get(baseCarId);
+                    if (prev === undefined || similarity > prev) {
+                        bestByCarId.set(baseCarId, similarity);
+                    }
                 } catch (rowError) {
                     console.error('Error processing vector row:', rowError);
                 }
             }
 
-            return matches
-                .filter(m => !isNaN(m.similarity))
+            return Array.from(bestByCarId.entries())
+                .map(([carId, similarity]) => ({ carId, similarity }))
                 .sort((a, b) => b.similarity - a.similarity)
                 .slice(0, limit);
         } catch (e) {
@@ -213,7 +241,10 @@ class VectorSearchService {
     async removeEmbedding(carId: string) {
         if (!this.db) await this.init();
         if (this.db) {
-            await this.db.execute('DELETE FROM embeddings WHERE carId = ?', [carId]);
+            await this.db.execute(
+                'DELETE FROM embeddings WHERE carId = ? OR carId LIKE ?',
+                [carId, `${carId}::%`]
+            );
         }
     }
 

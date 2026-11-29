@@ -14,6 +14,8 @@ export interface ParsedDiecastInfo {
     model: string;
     /** Release SKU / box catalog code, e.g. "MGT00542-L", "PR640098", "HKC27" */
     modelId: string;
+    /** Validated UPC/EAN barcode digits if detected on box */
+    barcode?: string;
     /** Scale ratio, e.g. "1:64" */
     scale: string;
     /** Optional 4-digit car/release year if detected on box */
@@ -26,6 +28,78 @@ export interface ParsedDiecastInfo {
     manufacturer: string;
     brand: string;
 }
+
+/**
+ * Validates GS1 GTIN check digit (EAN-8, UPC-A 12, EAN-13, GTIN-14)
+ * so random long numbers aren't mistaken for retail box barcodes.
+ */
+export const isValidGtinBarcode = (digits: string): boolean => {
+    if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(digits)) return false;
+    const nums = digits.split('').map(Number);
+    const checkDigit = nums[nums.length - 1];
+    let sum = 0;
+    for (let i = nums.length - 2, pos = 1; i >= 0; i--, pos++) {
+        sum += nums[i] * (pos % 2 === 1 ? 3 : 1);
+    }
+    const expected = (10 - (sum % 10)) % 10;
+    return checkDigit === expected;
+};
+
+const normalizeBarcodeOcrLine = (line: string): string => {
+    // Only normalize O/I/l -> 0/1 when line is predominantly digits (typical of barcode caption)
+    const digitCount = (line.match(/\d/g) || []).length;
+    if (digitCount < 6) return line;
+    return line
+        .replace(/[oO]/g, '0')
+        .replace(/[iIl|]/g, '1')
+        .replace(/[sS]/g, '5')
+        .replace(/[bB]/g, '8');
+};
+
+export const extractBarcodeFromText = (text: string): string | undefined => {
+    const lines = text.split(/\r?\n/);
+    for (const rawLine of lines) {
+        const line = normalizeBarcodeOcrLine(rawLine);
+        const candidates = line.match(/\b(?:\d[ \t-]?){8,14}\b/g) || [];
+        for (const raw of candidates) {
+            const digits = raw.replace(/[ \t-]/g, '');
+            if (isValidGtinBarcode(digits)) {
+                return digits;
+            }
+        }
+        // Also check full line stripped of spaces/dashes (handles "4 895183 675215" style captions)
+        const compact = line.replace(/[ \t-]/g, '');
+        if (/^\d{8,14}$/.test(compact) && isValidGtinBarcode(compact)) {
+            return compact;
+        }
+    }
+    return undefined;
+};
+
+/**
+ * Used when the user explicitly triggers the camera Barcode Scan button.
+ * Prefers GS1-valid UPC/EAN barcodes, falling back to the longest 8-14 digit numeric string.
+ */
+export const extractBarcodeForDedicatedScan = (text: string): string | undefined => {
+    const strict = extractBarcodeFromText(text);
+    if (strict) return strict;
+
+    let bestFallback: string | undefined;
+    const lines = text.split(/\r?\n/);
+    for (const rawLine of lines) {
+        const line = normalizeBarcodeOcrLine(rawLine);
+        const matches = line.match(/(?:\d[ \t-]?){8,14}/g) || [];
+        for (const m of matches) {
+            const digits = m.replace(/[ \t-]/g, '');
+            if (digits.length >= 8 && digits.length <= 14) {
+                if (!bestFallback || digits.length > bestFallback.length) {
+                    bestFallback = digits;
+                }
+            }
+        }
+    }
+    return bestFallback;
+};
 
 interface ScoredLine {
     text: string;
@@ -188,7 +262,8 @@ export const parseBoxArtRecognition = (input: string | TextRecognitionResult): P
     let modelId = '';
     let scale = '';
     let year: string | undefined;
-    let signalsMatched = 0;
+    const barcode = extractBarcodeFromText(fullText);
+    let signalsMatched = barcode ? 1 : 0;
 
     // 1. Detect Scale (supports 1:64, 1/64, 1.64, 1 64)
     const scaleRegexMatch = normalizedFullText.match(/\b1\s*[:/.\s]\s*(8|9|12|18|24|32|43|64|87)\b/);
@@ -366,6 +441,7 @@ export const parseBoxArtRecognition = (input: string | TextRecognitionResult): P
         carMake: finalCarMake,
         model: finalModel,
         modelId,
+        barcode,
         scale,
         year,
         confidence,
